@@ -1,0 +1,211 @@
+import React, { useState, useEffect } from 'react';
+import { Fingerprint, User, UserPlus, ShieldCheck, X, Wallet, ShoppingBag, CreditCard, Lock } from 'lucide-react';
+
+const App = () => {
+  // Инициализация пользователей
+  const [users, setUsers] = useState([
+    { id: 1, name: 'Иван', balance: 5000, color: 'bg-blue-600', credId: null },
+    { id: 2, name: 'Мария', balance: 7500, color: 'bg-rose-600', credId: null },
+    { id: 3, name: 'Алексей', balance: 12000, color: 'bg-emerald-600', credId: null }
+  ]);
+
+  const [activeUser, setActiveUser] = useState(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [status, setStatus] = useState('Система готова');
+  const [view, setView] = useState('auth');
+
+  // Вспомогательная функция для работы с бинарными данными
+  const bufferToBase64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+
+  // --- РЕГИСТРАЦИЯ ---
+  const register = async (user) => {
+    try {
+      setStatus(`Регистрация: ${user.name}...`);
+      
+      const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+      const userId = window.crypto.getRandomValues(new Uint8Array(16));
+
+      const options = {
+        publicKey: {
+          challenge,
+          rp: { name: "BioPay System", id: window.location.hostname },
+          user: {
+            id: userId,
+            name: user.name,
+            displayName: user.name,
+          },
+          pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+          authenticatorSelection: {
+            authenticatorAttachment: "platform",
+            userVerification: "required"
+          },
+          timeout: 60000,
+        }
+      };
+
+      const credential = await navigator.credentials.create(options);
+      
+      if (credential) {
+        const base64Id = bufferToBase64(credential.rawId);
+        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, credId: base64Id } : u));
+        setStatus(`Успешно: ${user.name} зарегистрирован`);
+      }
+    } catch (err) {
+      console.error(err);
+      setStatus(`Ошибка: ${err.name}. Требуется HTTPS и биометрия.`);
+    }
+  };
+
+  // --- ИДЕНТИФИКАЦИЯ (Узнавание по отпечатку) ---
+  const login = async () => {
+    if (users.every(u => !u.credId)) {
+      setStatus('Сначала зарегистрируйте пользователей внизу');
+      return;
+    }
+
+    setIsScanning(true);
+    setStatus('Приложите палец к сканеру...');
+
+    try {
+      const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+      
+      // Запрашиваем любую доступную биометрию без указания конкретных ID
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          userVerification: "required",
+          timeout: 60000,
+        }
+      });
+
+      if (assertion) {
+        const scannedId = bufferToBase64(assertion.rawId);
+        
+        // Поиск пользователя по ID ключа
+        const identifiedUser = users.find(u => u.credId === scannedId);
+
+        if (identifiedUser) {
+          setStatus(`Личность подтверждена: ${identifiedUser.name}`);
+          setTimeout(() => {
+            setActiveUser(identifiedUser);
+            setView('shop');
+            setIsScanning(false);
+          }, 800);
+        } else {
+          setStatus('Пользователь не найден в локальной базе');
+          setIsScanning(false);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      setStatus('Вход отменен или ошибка сенсора');
+      setIsScanning(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4 font-sans">
+      <div className="w-full max-w-sm bg-slate-900 rounded-[3rem] border border-slate-800 shadow-2xl overflow-hidden flex flex-col min-h-[600px]">
+        
+        {/* Индикатор статуса */}
+        <div className="p-5 border-b border-slate-800/50 bg-slate-900/80 backdrop-blur-md sticky top-0 z-10">
+          <div className="flex items-center justify-center gap-3">
+            <div className={`w-2 h-2 rounded-full ${isScanning ? 'bg-blue-500 animate-pulse shadow-[0_0_10px_rgba(59,130,246,1)]' : 'bg-emerald-500'}`}></div>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 truncate">{status}</span>
+          </div>
+        </div>
+
+        {view === 'auth' ? (
+          <div className="p-8 flex flex-col items-center justify-around flex-1">
+            <div className="text-center mb-4">
+              <h1 className="text-4xl font-black tracking-tighter italic text-transparent bg-clip-text bg-gradient-to-r from-white to-slate-500">BIOPAY</h1>
+              <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em] mt-1">Authentic Experience</p>
+            </div>
+
+            <button 
+              onClick={login}
+              disabled={isScanning}
+              className={`group relative w-48 h-48 rounded-full flex items-center justify-center transition-all duration-700 ${
+                isScanning ? 'scale-110 shadow-[0_0_60px_rgba(59,130,246,0.2)]' : 'hover:scale-105 active:scale-95'
+              }`}
+            >
+              <div className={`absolute inset-0 rounded-full border-4 transition-all duration-1000 ${
+                isScanning ? 'border-blue-500 rotate-180' : 'border-slate-800 border-dashed'
+              }`}></div>
+              <Fingerprint size={80} className={`transition-colors duration-500 ${isScanning ? 'text-blue-500' : 'text-slate-700 group-hover:text-slate-400'}`} />
+            </button>
+
+            <div className="w-full mt-8">
+              <div className="flex items-center gap-2 mb-4">
+                <Lock size={12} className="text-slate-600" />
+                <span className="text-[9px] font-black text-slate-600 uppercase tracking-widest">База отпечатков</span>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                {users.map(u => (
+                  <button key={u.id} onClick={() => register(u)} className="flex flex-col items-center gap-2 group">
+                    <div className={`w-14 h-14 rounded-2xl ${u.color} flex items-center justify-center relative shadow-lg transition-all group-active:scale-90`}>
+                      <UserPlus size={24} />
+                      {u.credId && (
+                        <div className="absolute -top-2 -right-2 bg-white rounded-full p-1 border-2 border-slate-900">
+                          <ShieldCheck size={12} className="text-emerald-600" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500">{u.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-8 animate-in fade-in slide-in-from-bottom-8 duration-500 flex-1 flex flex-col">
+            <div className="flex justify-between items-center mb-8">
+              <div className="flex items-center gap-4">
+                <div className={`w-12 h-12 rounded-2xl ${activeUser.color} flex items-center justify-center shadow-lg`}>
+                  <User size={24} />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black">{activeUser.name}</h2>
+                  <p className="text-[10px] text-emerald-500 font-bold uppercase tracking-widest">Идентифицирован</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => { setView('auth'); setActiveUser(null); setStatus('Система готова'); }}
+                className="p-2 bg-slate-800 rounded-xl text-slate-400 hover:text-white transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="bg-gradient-to-br from-slate-800 to-slate-900 p-8 rounded-[2.5rem] mb-10 border border-white/5 relative overflow-hidden group">
+              <CreditCard className="absolute -right-4 -bottom-4 text-white/5 w-32 h-32 -rotate-12 transition-transform group-hover:rotate-0 duration-700" />
+              <p className="text-[10px] text-slate-500 font-bold uppercase mb-2 tracking-widest">Доступные средства</p>
+              <h3 className="text-4xl font-black font-mono tracking-tighter">{activeUser.balance.toLocaleString()} ₽</h3>
+            </div>
+
+            <div className="space-y-4">
+              <p className="text-[10px] text-slate-600 font-black uppercase tracking-[0.2em] px-2">Быстрые операции</p>
+              {[
+                { n: 'Пополнить баланс', p: '+ 1000 ₽' },
+                { n: 'Оплатить услуги', p: '- 450 ₽' }
+              ].map((item, i) => (
+                <div key={i} className="bg-slate-800/40 p-5 rounded-2xl flex justify-between items-center border border-transparent hover:border-slate-700 cursor-pointer transition-all">
+                   <span className="font-bold text-sm">{item.n}</span>
+                   <span className="text-blue-400 font-black">{item.p}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <p className="mt-8 text-slate-700 text-[9px] font-black uppercase tracking-[0.3em] text-center max-w-[280px] leading-relaxed">
+        Данные защищены аппаратным модулем. <br/>
+        Требуется HTTPS соединение.
+      </p>
+    </div>
+  );
+};
+
+export default App;
+
